@@ -18,6 +18,7 @@ import {
   type InquiryRecord,
   type LocalAnalyticsState,
 } from './lib/analyticsStorage';
+import {LOGO_DATA_URI} from './assets/logoData';
 
 const TRIGGER_THRESHOLD = 20;
 const TOAST_START_AT = 16;
@@ -30,6 +31,18 @@ export default function App() {
   const hasCountedVisit = useRef(false);
   const sessionClickProgress = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
+
+  // Set favicon at runtime from LOGO_DATA_URI
+  useEffect(() => {
+    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+    if (!link) {
+      link = document.createElement('link');
+      link.rel = 'icon';
+      document.head.appendChild(link);
+    }
+    link.type = 'image/jpeg';
+    link.href = LOGO_DATA_URI;
+  }, []);
 
   // Increment page visit once per mount
   useEffect(() => {

@@ -1,4 +1,5 @@
 import {useState} from 'react';
+import {LOGO_DATA_URI} from '../assets/logoData';
 
 interface BrandLogoProps {
   size?: 'sm' | 'md';
@@ -13,7 +14,7 @@ export function BrandLogo({size = 'md'}: BrandLogoProps) {
     <span className="inline-flex items-center gap-3 whitespace-nowrap shrink-0">
       {!imgFailed ? (
         <img
-          src="./logo.jpg"
+          src={LOGO_DATA_URI}
           alt="Harborway for Logistics Services"
           referrerPolicy="no-referrer"
           onError={() => setImgFailed(true)}
