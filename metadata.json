@@ -1,0 +1,6 @@
+{
+  "name": "Harborway Logistics",
+  "description": "Harborway for Logistics Services — B2B freight forwarding, customs clearance, warehousing, inland transport, and supply chain solutions in Cairo, Egypt.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
