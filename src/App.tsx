@@ -1,60 +1,88 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {AnimatePresence, motion} from 'motion/react';
-import {Header} from './components/Header';
-import {Hero} from './components/Hero';
-import {ServicesSection} from './components/ServicesSection';
-import {WhyHarborwaySection} from './components/WhyHarborwaySection';
-import {HowItWorksSection} from './components/HowItWorksSection';
-import {IndustriesAboutSection} from './components/IndustriesAboutSection';
-import {ContactSection} from './components/ContactSection';
-import {Footer} from './components/Footer';
-import {FloatingWhatsApp} from './components/FloatingWhatsApp';
-import {HiddenDashboardModal} from './components/HiddenDashboardModal';
 import {
-  clearLocalAnalytics,
-  getLocalAnalyticsState,
-  incrementPageVisit,
-  incrementTotalClicks,
-  type InquiryRecord,
-  type LocalAnalyticsState,
-} from './lib/analyticsStorage';
-import {LOGO_DATA_URI} from './assets/logoData';
+  cloneSiteContent,
+  darkenHex,
+  DEFAULT_SITE_CONTENT,
+  type SiteContent,
+} from './lib/siteContent';
+import {loadLiveSiteContent} from './lib/githubApi';
+import {SiteView} from './components/SiteView';
+import {ContentEditorDashboard} from './components/ContentEditorDashboard';
 
 const TRIGGER_THRESHOLD = 20;
 const TOAST_START_AT = 16;
 
 export default function App() {
-  const [analytics, setAnalytics] = useState<LocalAnalyticsState>(() => getLocalAnalyticsState());
-  const [dashboardOpen, setDashboardOpen] = useState(false);
+  const [publishedContent, setPublishedContent] = useState<SiteContent>(() =>
+    cloneSiteContent(DEFAULT_SITE_CONTENT)
+  );
+  const [draftContent, setDraftContent] = useState<SiteContent>(() =>
+    cloneSiteContent(DEFAULT_SITE_CONTENT)
+  );
+  const [editorOpen, setEditorOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const hasCountedVisit = useRef(false);
   const sessionClickProgress = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
 
-  // Set favicon at runtime from LOGO_DATA_URI
+  const activeContent = editorOpen ? draftContent : publishedContent;
+
+  // Load live content silently in background on mount (GitHub API -> ./content.json -> defaults)
   useEffect(() => {
-    let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
-    if (!link) {
-      link = document.createElement('link');
-      link.rel = 'icon';
-      document.head.appendChild(link);
-    }
-    link.type = 'image/jpeg';
-    link.href = LOGO_DATA_URI;
+    let cancelled = false;
+    loadLiveSiteContent().then((loaded) => {
+      if (cancelled) return;
+      setPublishedContent(loaded);
+      setDraftContent(cloneSiteContent(loaded));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  // Increment page visit once per mount
+  // Sync runtime favicon, document title, meta description, direction, and theme CSS vars
   useEffect(() => {
-    if (hasCountedVisit.current) return;
-    hasCountedVisit.current = true;
-    const updated = incrementPageVisit();
-    setAnalytics(updated);
-  }, []);
+    const {logoDataUri} = activeContent.general;
+    if (logoDataUri) {
+      let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = 'icon';
+        document.head.appendChild(link);
+      }
+      link.type = logoDataUri.startsWith('data:image/png') ? 'image/png' : 'image/jpeg';
+      link.href = logoDataUri;
+    }
+
+    document.title = activeContent.themeAndSeo.pageTitle;
+    document.documentElement.dir = activeContent.themeAndSeo.direction;
+
+    const descMeta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (descMeta) descMeta.content = activeContent.themeAndSeo.metaDescription;
+
+    const ogTitle = document.querySelector<HTMLMetaElement>('meta[property="og:title"]');
+    if (ogTitle) ogTitle.content = activeContent.themeAndSeo.pageTitle;
+
+    const ogDesc = document.querySelector<HTMLMetaElement>('meta[property="og:description"]');
+    if (ogDesc) ogDesc.content = activeContent.themeAndSeo.metaDescription;
+
+    const rootStyle = document.documentElement.style;
+    rootStyle.setProperty('--hw-primary', activeContent.themeAndSeo.primaryColor);
+    rootStyle.setProperty(
+      '--hw-primary-dark',
+      darkenHex(activeContent.themeAndSeo.primaryColor, 0.3)
+    );
+    rootStyle.setProperty('--hw-accent', activeContent.themeAndSeo.accentColor);
+    rootStyle.setProperty(
+      '--hw-accent-hover',
+      darkenHex(activeContent.themeAndSeo.accentColor, 0.18)
+    );
+  }, [activeContent]);
 
   const showHintToast = useCallback((remaining: number) => {
     setToastMessage(
-      remaining === 1 ? '1 more click to open local view' : `${remaining} more clicks to open local view`
+      remaining === 1 ? '1 more click to open editor' : `${remaining} more clicks to open editor`
     );
     if (toastTimerRef.current !== null) {
       window.clearTimeout(toastTimerRef.current);
@@ -64,16 +92,10 @@ export default function App() {
     }, 2200);
   }, []);
 
-  // Global click counter (20 clicks anywhere opens the hidden browser-only dashboard)
+  // Global 20-click trigger (no visit or click stats stored)
   useEffect(() => {
     const handleDocumentClick = () => {
-      if (dashboardOpen) return;
-
-      const updatedTotalClicks = incrementTotalClicks();
-      setAnalytics((prev) => ({
-        ...prev,
-        totalClicks: updatedTotalClicks,
-      }));
+      if (editorOpen) return;
 
       sessionClickProgress.current += 1;
       const count = sessionClickProgress.current;
@@ -86,8 +108,7 @@ export default function App() {
         if (toastTimerRef.current !== null) {
           window.clearTimeout(toastTimerRef.current);
         }
-        setAnalytics(getLocalAnalyticsState());
-        setDashboardOpen(true);
+        setEditorOpen(true);
       }
     };
 
@@ -95,7 +116,7 @@ export default function App() {
     return () => {
       document.removeEventListener('click', handleDocumentClick);
     };
-  }, [dashboardOpen, showHintToast]);
+  }, [editorOpen, showHintToast]);
 
   useEffect(() => {
     return () => {
@@ -105,38 +126,13 @@ export default function App() {
     };
   }, []);
 
-  const handleInquirySaved = useCallback((record: InquiryRecord) => {
-    setAnalytics((prev) => ({
-      ...prev,
-      inquiries: [record, ...prev.inquiries],
-    }));
-  }, []);
-
-  const handleClearLocalData = useCallback(() => {
-    const cleared = clearLocalAnalytics();
-    sessionClickProgress.current = 0;
-    setAnalytics(cleared);
-  }, []);
-
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#0B1F3A]">
-      <Header />
-
-      <main className="flex-1">
-        <Hero />
-        <ServicesSection />
-        <WhyHarborwaySection />
-        <HowItWorksSection />
-        <IndustriesAboutSection />
-        <ContactSection onInquirySaved={handleInquirySaved} />
-      </main>
-
-      <Footer />
-      <FloatingWhatsApp />
+    <>
+      <SiteView content={activeContent} />
 
       {/* Subtle Toast Near 20-Click Threshold */}
       <AnimatePresence>
-        {toastMessage && !dashboardOpen && (
+        {toastMessage && !editorOpen && (
           <motion.div
             initial={{opacity: 0, y: 8}}
             animate={{opacity: 1, y: 0}}
@@ -144,20 +140,25 @@ export default function App() {
             transition={{duration: 0.16}}
             role="status"
             aria-live="polite"
-            className="fixed bottom-5 left-5 z-40 px-3.5 py-2 text-xs font-medium text-white bg-[#0B1F3A]/95 border border-white/15 rounded-md shadow-md pointer-events-none"
+            className="fixed bottom-5 start-5 z-40 px-3.5 py-2 text-xs font-medium text-white bg-[var(--hw-primary)]/95 border border-white/15 rounded-md shadow-md pointer-events-none"
           >
             {toastMessage}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Hidden Browser-Only Dashboard */}
-      <HiddenDashboardModal
-        isOpen={dashboardOpen}
-        analytics={analytics}
-        onClose={() => setDashboardOpen(false)}
-        onClearData={handleClearLocalData}
+      {/* Hidden Full-Screen Content Editor */}
+      <ContentEditorDashboard
+        isOpen={editorOpen}
+        draft={draftContent}
+        publishedContent={publishedContent}
+        onDraftChange={setDraftContent}
+        onPublishedSuccess={(next) => {
+          setPublishedContent(next);
+          setDraftContent(cloneSiteContent(next));
+        }}
+        onClose={() => setEditorOpen(false)}
       />
-    </div>
+    </>
   );
 }

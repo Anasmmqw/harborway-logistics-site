@@ -1,5 +1,12 @@
 @import "tailwindcss";
 
+:root {
+  --hw-primary: #0B1F3A;
+  --hw-primary-dark: #071529;
+  --hw-accent: #9B1B30;
+  --hw-accent-hover: #7D1426;
+}
+
 @theme {
   --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;

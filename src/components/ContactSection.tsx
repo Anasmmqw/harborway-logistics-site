@@ -1,16 +1,10 @@
-import {useState, type FormEvent} from 'react';
-import {CheckCircle2, MapPin, MessageSquare, Send} from 'lucide-react';
-import {
-  COMPANY_FULL_ADDRESS,
-  COMPANY_LEGAL_NAME,
-  COMPANY_PHONE_DISPLAY,
-  SERVICE_OPTIONS,
-  WHATSAPP_URL,
-} from '../lib/constants';
-import {saveInquiry, type InquiryRecord} from '../lib/analyticsStorage';
+import {useEffect, useMemo, useState, type FormEvent} from 'react';
+import {CheckCircle2, Clock, Mail, MapPin, MessageSquare, Send} from 'lucide-react';
+import {formatWhatsAppUrl, type SiteContent} from '../lib/siteContent';
 
 interface ContactSectionProps {
-  onInquirySaved: (record: InquiryRecord) => void;
+  contact: SiteContent['contact'];
+  services: SiteContent['services'];
 }
 
 interface FormState {
@@ -22,19 +16,37 @@ interface FormState {
   message: string;
 }
 
-const INITIAL_FORM: FormState = {
-  name: '',
-  company: '',
-  email: '',
-  phone: '',
-  service: SERVICE_OPTIONS[0],
-  message: '',
-};
+export function ContactSection({contact, services}: ContactSectionProps) {
+  const serviceOptions = useMemo(() => {
+    const titles = services.items.map((s) => s.title).filter(Boolean);
+    if (contact.formLabels.extraServiceOption.trim()) {
+      titles.push(contact.formLabels.extraServiceOption.trim());
+    }
+    return titles.length > 0 ? titles : ['Freight Forwarding'];
+  }, [services.items, contact.formLabels.extraServiceOption]);
 
-export function ContactSection({onInquirySaved}: ContactSectionProps) {
-  const [form, setForm] = useState<FormState>(INITIAL_FORM);
+  const [form, setForm] = useState<FormState>({
+    name: '',
+    company: '',
+    email: '',
+    phone: '',
+    service: serviceOptions[0],
+    message: '',
+  });
   const [errors, setErrors] = useState<Partial<Record<keyof FormState, string>>>({});
-  const [submittedRecord, setSubmittedRecord] = useState<InquiryRecord | null>(null);
+  const [submittedInfo, setSubmittedInfo] = useState<{
+    refId: string;
+    name: string;
+    service: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!serviceOptions.includes(form.service)) {
+      setForm((prev) => ({...prev, service: serviceOptions[0]}));
+    }
+  }, [serviceOptions, form.service]);
+
+  const whatsappUrl = formatWhatsAppUrl(contact.phone);
 
   const validate = (): boolean => {
     const nextErrors: Partial<Record<keyof FormState, string>> = {};
@@ -66,10 +78,25 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
     e.preventDefault();
     if (!validate()) return;
 
-    const saved = saveInquiry(form);
-    onInquirySaved(saved);
-    setSubmittedRecord(saved);
-    setForm(INITIAL_FORM);
+    const now = new Date();
+    const suffix = Math.floor(1000 + Math.random() * 9000);
+    const refId = `HW-${now.getFullYear().toString().slice(-2)}${String(
+      now.getMonth() + 1
+    ).padStart(2, '0')}-${suffix}`;
+
+    setSubmittedInfo({
+      refId,
+      name: form.name.trim(),
+      service: form.service,
+    });
+    setForm({
+      name: '',
+      company: '',
+      email: '',
+      phone: '',
+      service: serviceOptions[0],
+      message: '',
+    });
     setErrors({});
   };
 
@@ -77,105 +104,133 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
     <section id="contact" className="bg-white py-20 sm:py-24">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-16 items-start">
-          {/* Left Column: Address & WhatsApp Contact Info */}
+          {/* Left Column: Address, Working Hours, Email & WhatsApp Contact Info */}
           <div className="lg:col-span-5">
-            <p className="text-sm font-medium text-[#9B1B30] mb-2">Contact Us</p>
-            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[#0B1F3A] text-balance">
-              Request a Commercial Quote or Operational Consultation
+            <p className="text-sm font-medium text-[var(--hw-accent)] mb-2">{contact.eyebrow}</p>
+            <h2 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-[var(--hw-primary)] text-balance">
+              {contact.title}
             </h2>
-            <p className="mt-4 text-base text-slate-600 leading-relaxed">
-              Share your shipment specifications with {COMPANY_LEGAL_NAME}. Our team in Nasr City
-              responds to commercial inquiries and quotation requests promptly.
-            </p>
+            <p className="mt-4 text-base text-slate-600 leading-relaxed">{contact.description}</p>
 
             <div className="mt-10 space-y-6 border-t border-[#E2E7EF] pt-8">
               <div className="flex items-start gap-4">
                 <div className="w-10 h-10 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
-                  <MapPin className="w-5 h-5 text-[#9B1B30]" aria-hidden="true" />
+                  <MapPin className="w-5 h-5 text-[var(--hw-accent)]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-[#0B1F3A]">
-                    Cairo Head Office
+                  <h3 className="font-display text-sm font-semibold text-[var(--hw-primary)]">
+                    {contact.officeCardTitle}
                   </h3>
-                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">
-                    {COMPANY_FULL_ADDRESS}
-                  </p>
+                  <p className="mt-1 text-sm text-slate-600 leading-relaxed">{contact.address}</p>
                 </div>
               </div>
 
               <div className="flex items-start gap-4">
                 <div className="w-10 h-10 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
-                  <MessageSquare className="w-5 h-5 text-[#9B1B30]" aria-hidden="true" />
+                  <MessageSquare className="w-5 h-5 text-[var(--hw-accent)]" aria-hidden="true" />
                 </div>
                 <div>
-                  <h3 className="font-display text-sm font-semibold text-[#0B1F3A]">
-                    Phone &amp; Direct WhatsApp
+                  <h3 className="font-display text-sm font-semibold text-[var(--hw-primary)]">
+                    {contact.phoneCardTitle}
                   </h3>
                   <a
-                    href={WHATSAPP_URL}
+                    href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="mt-1 inline-block font-mono text-base font-medium text-[#0B1F3A] hover:text-[#9B1B30] underline underline-offset-4 decoration-[#E2E7EF] hover:decoration-[#9B1B30] transition-colors"
+                    className="mt-1 inline-block font-mono text-base font-medium text-[var(--hw-primary)] hover:text-[var(--hw-accent)] underline underline-offset-4 decoration-[#E2E7EF] hover:decoration-[var(--hw-accent)] transition-colors"
                   >
-                    {COMPANY_PHONE_DISPLAY}
+                    {contact.phone}
                   </a>
-                  <p className="mt-1 text-xs text-slate-500">
-                    Opens a direct WhatsApp conversation with our desk.
-                  </p>
+                  <p className="mt-1 text-xs text-slate-500">{contact.phoneCardNote}</p>
                 </div>
               </div>
+
+              {contact.email.trim() && (
+                <div className="flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
+                    <Mail className="w-5 h-5 text-[var(--hw-accent)]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-[var(--hw-primary)]">
+                      {contact.emailCardTitle}
+                    </h3>
+                    <a
+                      href={`mailto:${contact.email.trim()}`}
+                      className="mt-1 inline-block text-sm font-medium text-[var(--hw-primary)] hover:text-[var(--hw-accent)] transition-colors"
+                    >
+                      {contact.email}
+                    </a>
+                  </div>
+                </div>
+              )}
+
+              {contact.workingHours.trim() && (
+                <div className="flex items-start gap-4">
+                  <div className="w-10 h-10 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
+                    <Clock className="w-5 h-5 text-[var(--hw-accent)]" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h3 className="font-display text-sm font-semibold text-[var(--hw-primary)]">
+                      {contact.hoursCardTitle}
+                    </h3>
+                    <p className="mt-1 text-sm text-slate-600">{contact.workingHours}</p>
+                  </div>
+                </div>
+              )}
             </div>
 
             <div className="mt-8">
               <a
-                href={WHATSAPP_URL}
+                href={whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2.5 px-5 py-3 text-sm font-medium text-[#0B1F3A] bg-[#F4F6F9] hover:bg-[#E9EEF5] border border-[#E2E7EF] rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A]"
+                className="inline-flex items-center gap-2.5 px-5 py-3 text-sm font-medium text-[var(--hw-primary)] bg-[#F4F6F9] hover:bg-[#E9EEF5] border border-[#E2E7EF] rounded-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hw-primary)]"
               >
-                <MessageSquare className="w-4 h-4 text-[#9B1B30]" />
-                <span>Message on WhatsApp ({COMPANY_PHONE_DISPLAY})</span>
+                <MessageSquare className="w-4 h-4 text-[var(--hw-accent)]" />
+                <span>
+                  {contact.whatsappButtonPrefix} ({contact.phone})
+                </span>
               </a>
             </div>
           </div>
 
           {/* Right Column: Business Inquiry Form */}
           <div className="lg:col-span-7 bg-[#F4F6F9] border border-[#E2E7EF] rounded-lg p-7 sm:p-10">
-            {submittedRecord ? (
+            {submittedInfo ? (
               <div className="bg-white border border-[#E2E7EF] rounded-lg p-7 sm:p-8">
-                <div className="flex items-center gap-3 text-[#0B1F3A]">
-                  <CheckCircle2 className="w-6 h-6 text-[#9B1B30] shrink-0" />
+                <div className="flex items-center gap-3 text-[var(--hw-primary)]">
+                  <CheckCircle2 className="w-6 h-6 text-[var(--hw-accent)] shrink-0" />
                   <h3 className="font-display text-xl font-semibold">
-                    Business Inquiry Recorded
+                    {contact.formLabels.successTitle}
                   </h3>
                 </div>
                 <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-                  Thank you, <span className="font-medium text-[#0B1F3A]">{submittedRecord.name}</span>.
-                  Your inquiry for{' '}
-                  <span className="font-medium text-[#0B1F3A]">{submittedRecord.service}</span> has
-                  been saved under reference{' '}
-                  <span className="font-mono text-xs font-medium text-[#0B1F3A]">
-                    {submittedRecord.id}
-                  </span>
-                  . For immediate assistance, you may also reach our Cairo desk directly on WhatsApp.
+                  {contact.formLabels.successMessage}
+                </p>
+                <p className="mt-2 text-xs text-slate-500">
+                  Reference:{' '}
+                  <span className="font-mono font-medium text-[var(--hw-primary)]">
+                    {submittedInfo.refId}
+                  </span>{' '}
+                  · {submittedInfo.name} · {submittedInfo.service}
                 </p>
 
                 <div className="mt-6 flex flex-wrap items-center gap-4">
                   <a
-                    href={WHATSAPP_URL}
+                    href={whatsappUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[#9B1B30] hover:bg-[#7D1426] rounded-md transition-colors whitespace-nowrap"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium text-white bg-[var(--hw-accent)] hover:bg-[var(--hw-accent-hover)] rounded-md transition-colors whitespace-nowrap"
                   >
                     <MessageSquare className="w-4 h-4" />
-                    <span>Continue on WhatsApp</span>
+                    <span>{contact.formLabels.successWhatsappButton}</span>
                   </a>
                   <button
                     type="button"
-                    onClick={() => setSubmittedRecord(null)}
-                    className="px-4 py-2.5 text-sm font-medium text-[#0B1F3A] bg-[#F4F6F9] hover:bg-[#E2E7EF] border border-[#E2E7EF] rounded-md transition-colors whitespace-nowrap"
+                    onClick={() => setSubmittedInfo(null)}
+                    className="px-4 py-2.5 text-sm font-medium text-[var(--hw-primary)] bg-[#F4F6F9] hover:bg-[#E2E7EF] border border-[#E2E7EF] rounded-md transition-colors whitespace-nowrap"
                   >
-                    Send Another Inquiry
+                    {contact.formLabels.successResetButton}
                   </button>
                 </div>
               </div>
@@ -185,40 +240,42 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
                   <div>
                     <label
                       htmlFor="inquiry-name"
-                      className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                      className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                     >
-                      Full Name <span className="text-[#9B1B30]">*</span>
+                      {contact.formLabels.nameLabel}{' '}
+                      <span className="text-[var(--hw-accent)]">*</span>
                     </label>
                     <input
                       id="inquiry-name"
                       type="text"
                       value={form.name}
                       onChange={(e) => setForm((prev) => ({...prev, name: e.target.value}))}
-                      placeholder="Karim Mansour"
-                      className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]"
+                      placeholder={contact.formLabels.namePlaceholder}
+                      className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)]"
                     />
                     {errors.name && (
-                      <p className="mt-1.5 text-xs text-[#9B1B30]">{errors.name}</p>
+                      <p className="mt-1.5 text-xs text-[var(--hw-accent)]">{errors.name}</p>
                     )}
                   </div>
 
                   <div>
                     <label
                       htmlFor="inquiry-company"
-                      className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                      className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                     >
-                      Company <span className="text-[#9B1B30]">*</span>
+                      {contact.formLabels.companyLabel}{' '}
+                      <span className="text-[var(--hw-accent)]">*</span>
                     </label>
                     <input
                       id="inquiry-company"
                       type="text"
                       value={form.company}
                       onChange={(e) => setForm((prev) => ({...prev, company: e.target.value}))}
-                      placeholder="Company Name"
-                      className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]"
+                      placeholder={contact.formLabels.companyPlaceholder}
+                      className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)]"
                     />
                     {errors.company && (
-                      <p className="mt-1.5 text-xs text-[#9B1B30]">{errors.company}</p>
+                      <p className="mt-1.5 text-xs text-[var(--hw-accent)]">{errors.company}</p>
                     )}
                   </div>
                 </div>
@@ -227,40 +284,42 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
                   <div>
                     <label
                       htmlFor="inquiry-email"
-                      className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                      className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                     >
-                      Business Email <span className="text-[#9B1B30]">*</span>
+                      {contact.formLabels.emailLabel}{' '}
+                      <span className="text-[var(--hw-accent)]">*</span>
                     </label>
                     <input
                       id="inquiry-email"
                       type="email"
                       value={form.email}
                       onChange={(e) => setForm((prev) => ({...prev, email: e.target.value}))}
-                      placeholder="name@company.com"
-                      className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]"
+                      placeholder={contact.formLabels.emailPlaceholder}
+                      className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)]"
                     />
                     {errors.email && (
-                      <p className="mt-1.5 text-xs text-[#9B1B30]">{errors.email}</p>
+                      <p className="mt-1.5 text-xs text-[var(--hw-accent)]">{errors.email}</p>
                     )}
                   </div>
 
                   <div>
                     <label
                       htmlFor="inquiry-phone"
-                      className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                      className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                     >
-                      Phone / WhatsApp <span className="text-[#9B1B30]">*</span>
+                      {contact.formLabels.phoneLabel}{' '}
+                      <span className="text-[var(--hw-accent)]">*</span>
                     </label>
                     <input
                       id="inquiry-phone"
                       type="tel"
                       value={form.phone}
                       onChange={(e) => setForm((prev) => ({...prev, phone: e.target.value}))}
-                      placeholder="+20 100 000 0000"
-                      className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]"
+                      placeholder={contact.formLabels.phonePlaceholder}
+                      className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)]"
                     />
                     {errors.phone && (
-                      <p className="mt-1.5 text-xs text-[#9B1B30]">{errors.phone}</p>
+                      <p className="mt-1.5 text-xs text-[var(--hw-accent)]">{errors.phone}</p>
                     )}
                   </div>
                 </div>
@@ -268,17 +327,17 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
                 <div>
                   <label
                     htmlFor="inquiry-service"
-                    className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                    className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                   >
-                    Required Service
+                    {contact.formLabels.serviceLabel}
                   </label>
                   <select
                     id="inquiry-service"
                     value={form.service}
                     onChange={(e) => setForm((prev) => ({...prev, service: e.target.value}))}
-                    className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]"
+                    className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)]"
                   >
-                    {SERVICE_OPTIONS.map((option) => (
+                    {serviceOptions.map((option) => (
                       <option key={option} value={option}>
                         {option}
                       </option>
@@ -289,34 +348,33 @@ export function ContactSection({onInquirySaved}: ContactSectionProps) {
                 <div>
                   <label
                     htmlFor="inquiry-message"
-                    className="block text-sm font-medium text-[#0B1F3A] mb-1.5"
+                    className="block text-sm font-medium text-[var(--hw-primary)] mb-1.5"
                   >
-                    Shipment or Inquiry Details <span className="text-[#9B1B30]">*</span>
+                    {contact.formLabels.messageLabel}{' '}
+                    <span className="text-[var(--hw-accent)]">*</span>
                   </label>
                   <textarea
                     id="inquiry-message"
                     rows={4}
                     value={form.message}
                     onChange={(e) => setForm((prev) => ({...prev, message: e.target.value}))}
-                    placeholder="Specify origin port/city, destination, commodity type, and estimated volume or container size..."
-                    className="w-full px-3.5 py-2.5 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A] resize-y"
+                    placeholder={contact.formLabels.messagePlaceholder}
+                    className="w-full px-3.5 py-2.5 text-sm text-[var(--hw-primary)] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[var(--hw-primary)] focus:ring-1 focus:ring-[var(--hw-primary)] resize-y"
                   />
                   {errors.message && (
-                    <p className="mt-1.5 text-xs text-[#9B1B30]">{errors.message}</p>
+                    <p className="mt-1.5 text-xs text-[var(--hw-accent)]">{errors.message}</p>
                   )}
                 </div>
 
                 <div className="pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
                   <button
                     type="submit"
-                    className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium text-white bg-[#9B1B30] hover:bg-[#7D1426] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0B1F3A]"
+                    className="inline-flex items-center justify-center gap-2 px-6 py-3 text-sm font-medium text-white bg-[var(--hw-accent)] hover:bg-[var(--hw-accent-hover)] rounded-md transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--hw-primary)]"
                   >
                     <Send className="w-4 h-4" />
-                    <span>Submit Business Inquiry</span>
+                    <span>{contact.formLabels.submitButtonLabel}</span>
                   </button>
-                  <span className="text-xs text-slate-500">
-                    All fields marked with * are required.
-                  </span>
+                  <span className="text-xs text-slate-500">{contact.formLabels.requiredHint}</span>
                 </div>
               </form>
             )}
