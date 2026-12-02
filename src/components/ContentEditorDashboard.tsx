@@ -1,20 +1,13 @@
-import {useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent} from 'react';
+import {useEffect, useMemo, useRef, useState, type ChangeEvent} from 'react';
 import {
-  AlertCircle,
   ArrowDown,
   ArrowUp,
-  CheckCircle2,
   Download,
+  ExternalLink,
   Eye,
   EyeOff,
-  KeyRound,
-  Loader2,
-  Lock,
-  LogOut,
   Plus,
-  RefreshCw,
   RotateCcw,
-  Save,
   Trash2,
   Undo2,
   Upload,
@@ -29,14 +22,10 @@ import {
   type SiteContent,
 } from '../lib/siteContent';
 import {
-  clearStoredGitHubToken,
-  getStoredGitHubToken,
   GITHUB_REPO_NAME,
   GITHUB_REPO_OWNER,
-  publishSiteContentToGitHub,
+  GITHUB_UPLOAD_URL,
   resizeLogoImageToDataUri,
-  setStoredGitHubToken,
-  validateGitHubToken,
 } from '../lib/githubApi';
 import {SiteView} from './SiteView';
 
@@ -70,7 +59,6 @@ interface ContentEditorDashboardProps {
   draft: SiteContent;
   publishedContent: SiteContent;
   onDraftChange: (next: SiteContent) => void;
-  onPublishedSuccess: (next: SiteContent) => void;
   onClose: () => void;
 }
 
@@ -92,26 +80,12 @@ export function ContentEditorDashboard({
   draft,
   publishedContent,
   onDraftChange,
-  onPublishedSuccess,
   onClose,
 }: ContentEditorDashboardProps) {
   const [activeSection, setActiveSection] = useState<EditorSectionId>('general');
   const [showSplitPreview, setShowSplitPreview] = useState(true);
   const [peekBehind, setPeekBehind] = useState(false);
-
-  // GitHub PAT Auth state (localStorage only)
-  const [token, setToken] = useState<string>(() => getStoredGitHubToken());
-  const [tokenInput, setTokenInput] = useState('');
-  const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [authChecking, setAuthChecking] = useState(false);
-  const [authError, setAuthError] = useState<string | null>(null);
-
-  // Publish / Action feedback state
-  const [publishState, setPublishState] = useState<{
-    status: 'idle' | 'saving' | 'published' | 'error';
-    message?: string;
-    isConflict?: boolean;
-  }>({status: 'idle'});
+  const [showPublishPanel, setShowPublishPanel] = useState(false);
   const [logoUploadError, setLogoUploadError] = useState<string | null>(null);
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
 
@@ -121,35 +95,6 @@ export function ContentEditorDashboard({
     () => JSON.stringify(draft) !== JSON.stringify(publishedContent),
     [draft, publishedContent]
   );
-
-  // Verify stored token whenever dashboard opens
-  useEffect(() => {
-    if (!isOpen) return;
-    const saved = getStoredGitHubToken();
-    if (!saved) {
-      setIsAuthenticated(false);
-      return;
-    }
-
-    let cancelled = false;
-    setAuthChecking(true);
-    setAuthError(null);
-    validateGitHubToken(saved).then((res) => {
-      if (cancelled) return;
-      setAuthChecking(false);
-      if (res.valid) {
-        setToken(saved);
-        setIsAuthenticated(true);
-      } else {
-        setIsAuthenticated(false);
-        setAuthError(res.message);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
 
   // Escape closes modal
   useEffect(() => {
@@ -163,66 +108,7 @@ export function ContentEditorDashboard({
 
   if (!isOpen) return null;
 
-  const handleConnectToken = async (e: FormEvent) => {
-    e.preventDefault();
-    setAuthChecking(true);
-    setAuthError(null);
-    const result = await validateGitHubToken(tokenInput);
-    setAuthChecking(false);
-    if (result.valid) {
-      const cleaned = tokenInput.trim();
-      setStoredGitHubToken(cleaned);
-      setToken(cleaned);
-      setTokenInput('');
-      setIsAuthenticated(true);
-      setPublishState({status: 'idle'});
-    } else {
-      setIsAuthenticated(false);
-      setAuthError(result.message);
-    }
-  };
-
-  const handleSignOut = () => {
-    clearStoredGitHubToken();
-    setToken('');
-    setTokenInput('');
-    setIsAuthenticated(false);
-    setAuthError(null);
-    setPublishState({status: 'idle'});
-  };
-
-  const handlePublish = async (retryOnConflict = true) => {
-    if (!isAuthenticated || !token) return;
-    setPublishState({status: 'saving', message: 'Committing public/content.json to GitHub...'});
-    const res = await publishSiteContentToGitHub(token, draft, retryOnConflict);
-    if (res.ok) {
-      onPublishedSuccess(cloneSiteContent(draft));
-      setPublishState({status: 'published', message: res.message});
-    } else {
-      if (res.status === 401) {
-        setIsAuthenticated(false);
-      }
-      setPublishState({
-        status: 'error',
-        message: res.message,
-        isConflict: res.isConflict,
-      });
-    }
-  };
-
-  const handleDiscard = () => {
-    onDraftChange(cloneSiteContent(publishedContent));
-    setPublishState({status: 'idle'});
-    setConfirmResetOpen(false);
-  };
-
-  const handleResetToDefaults = () => {
-    onDraftChange(cloneSiteContent(DEFAULT_SITE_CONTENT));
-    setConfirmResetOpen(false);
-    setPublishState({status: 'idle'});
-  };
-
-  const handleExportJson = () => {
+  const downloadContentJson = () => {
     const json = JSON.stringify(draft, null, 2);
     const blob = new Blob([json], {type: 'application/json'});
     const url = URL.createObjectURL(blob);
@@ -233,6 +119,27 @@ export function ContentEditorDashboard({
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
+  };
+
+  const handlePublish = () => {
+    downloadContentJson();
+    setShowPublishPanel(true);
+  };
+
+  const handleDiscard = () => {
+    onDraftChange(cloneSiteContent(publishedContent));
+    setShowPublishPanel(false);
+    setConfirmResetOpen(false);
+  };
+
+  const handleResetToDefaults = () => {
+    onDraftChange(cloneSiteContent(DEFAULT_SITE_CONTENT));
+    setConfirmResetOpen(false);
+    setShowPublishPanel(false);
+  };
+
+  const handleExportJson = () => {
+    downloadContentJson();
   };
 
   const handleLogoFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -252,9 +159,8 @@ export function ContentEditorDashboard({
     }
   };
 
-  const readOnly = !isAuthenticated;
   const inputCls =
-    'w-full px-3 py-2 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A] disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed';
+    'w-full px-3 py-2 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]';
   const labelCls = 'block text-xs font-medium text-[#0B1F3A] mb-1';
   const cardCls = 'bg-white border border-[#E2E7EF] rounded-lg p-5 space-y-4';
 
@@ -296,13 +202,8 @@ export function ContentEditorDashboard({
               Harborway Content Editor
             </h1>
             <p className="text-[11px] text-white/70 truncate">
-              {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} · branch main ·{' '}
-              {isAuthenticated ? (
-                <span className="text-emerald-300 font-medium">Authenticated</span>
-              ) : (
-                <span className="text-amber-300 font-medium">Read-only (token required)</span>
-              )}
-              {hasUnsavedChanges ? ' · Unsaved edits' : ''}
+              {GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME} · branch main
+              {hasUnsavedChanges ? ' · Unsaved edits in preview' : ''}
             </p>
           </div>
         </div>
@@ -337,7 +238,7 @@ export function ContentEditorDashboard({
 
           <button
             type="button"
-            disabled={readOnly || !hasUnsavedChanges || publishState.status === 'saving'}
+            disabled={!hasUnsavedChanges}
             onClick={handleDiscard}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white/90 bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap"
           >
@@ -348,9 +249,8 @@ export function ContentEditorDashboard({
           {!confirmResetOpen ? (
             <button
               type="button"
-              disabled={readOnly || publishState.status === 'saving'}
               onClick={() => setConfirmResetOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white/90 bg-white/10 hover:bg-white/20 disabled:opacity-40 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white/90 bg-white/10 hover:bg-white/20 rounded-md transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset to defaults</span>
@@ -377,30 +277,12 @@ export function ContentEditorDashboard({
 
           <button
             type="button"
-            disabled={readOnly || publishState.status === 'saving'}
-            onClick={() => handlePublish(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#9B1B30] hover:bg-[#7D1426] disabled:opacity-45 disabled:cursor-not-allowed rounded-md transition-colors whitespace-nowrap"
+            onClick={handlePublish}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#9B1B30] hover:bg-[#7D1426] rounded-md transition-colors whitespace-nowrap"
           >
-            {publishState.status === 'saving' ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Save className="w-3.5 h-3.5" />
-            )}
-            <span>
-              {publishState.status === 'saving' ? 'Publishing...' : 'Save and Publish'}
-            </span>
+            <Upload className="w-3.5 h-3.5" />
+            <span>Publish</span>
           </button>
-
-          {isAuthenticated && (
-            <button
-              type="button"
-              onClick={handleSignOut}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white/90 bg-white/10 hover:bg-white/20 rounded-md transition-colors whitespace-nowrap"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Sign out</span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -414,47 +296,58 @@ export function ContentEditorDashboard({
         </div>
       </header>
 
-      {/* Status / Feedback Banners */}
-      {publishState.status === 'published' && (
-        <div className="bg-emerald-50 border-b border-emerald-200 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 text-xs sm:text-sm text-emerald-900 shrink-0">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            <span>{publishState.message}</span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setPublishState({status: 'idle'})}
-            className="text-xs font-medium underline"
-          >
-            Dismiss
-          </button>
-        </div>
-      )}
-
-      {publishState.status === 'error' && (
-        <div className="bg-red-50 border-b border-red-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm text-red-900 shrink-0">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-[#9B1B30] shrink-0" />
-            <span>{publishState.message}</span>
-          </div>
-          <div className="flex items-center gap-3">
-            {publishState.isConflict && (
+      {/* Publish Step-by-Step Panel */}
+      {showPublishPanel && (
+        <div className="bg-white border-b border-[#E2E7EF] px-4 sm:px-6 py-4 shrink-0">
+          <div className="max-w-5xl bg-[#F4F6F9] border border-[#E2E7EF] rounded-lg p-4 sm:p-5">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A]">
+                  <code className="font-mono text-xs bg-white border border-[#E2E7EF] px-1.5 py-0.5 rounded me-1.5">
+                    content.json
+                  </code>
+                  downloaded — follow these steps to go live:
+                </h2>
+                <p className="mt-1 text-xs text-slate-600">
+                  Note: You must be signed in to the owner&apos;s GitHub account (
+                  <span className="font-mono">{GITHUB_REPO_OWNER}</span>) to commit changes.
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => handlePublish(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-white bg-[#9B1B30] hover:bg-[#7D1426] rounded"
+                onClick={() => setShowPublishPanel(false)}
+                aria-label="Dismiss publish instructions"
+                className="p-1 text-slate-500 hover:text-[#0B1F3A] rounded"
               >
-                <RefreshCw className="w-3 h-3" />
-                <span>Retry Publish</span>
+                <X className="w-4 h-4" />
               </button>
-            )}
-            <button
-              type="button"
-              onClick={() => setPublishState({status: 'idle'})}
-              className="text-xs font-medium underline"
-            >
-              Dismiss
-            </button>
+            </div>
+
+            <ol className="mt-3.5 space-y-2.5 text-xs sm:text-sm text-[#0B1F3A]">
+              <li className="flex flex-wrap items-center gap-2.5">
+                <span className="font-semibold">1. Open the GitHub upload page:</span>
+                <a
+                  href={GITHUB_UPLOAD_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-white bg-[#0B1F3A] hover:bg-[#163258] rounded-md transition-colors whitespace-nowrap"
+                >
+                  <span>Open GitHub Upload Page</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </li>
+              <li>
+                <span className="font-semibold">2.</span> Drag the downloaded{' '}
+                <code className="font-mono text-xs bg-white border border-[#E2E7EF] px-1.5 py-0.5 rounded">
+                  content.json
+                </code>{' '}
+                into it, replacing the old one.
+              </li>
+              <li>
+                <span className="font-semibold">3.</span> Press{' '}
+                <strong>Commit changes</strong>. The live site updates in about 1 to 2 minutes.
+              </li>
+            </ol>
           </div>
         </div>
       )}
@@ -493,66 +386,6 @@ export function ContentEditorDashboard({
             showSplitPreview ? 'xl:max-w-[560px] 2xl:max-w-[640px]' : ''
           }`}
         >
-          {/* Authentication Panel (when not authenticated) */}
-          {!isAuthenticated && (
-            <div className="bg-white border border-[#9B1B30]/35 rounded-lg p-5 space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="w-9 h-9 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
-                  <Lock className="w-4 h-4 text-[#9B1B30]" />
-                </div>
-                <div>
-                  <h2 className="font-display text-sm sm:text-base font-semibold text-[#0B1F3A]">
-                    Sign in with GitHub Token to Edit &amp; Publish
-                  </h2>
-                  <p className="mt-1 text-xs text-slate-600 leading-relaxed">
-                    Without a valid token, all fields below are <strong>read-only</strong>. Your
-                    token is saved only in this browser&apos;s{' '}
-                    <code className="font-mono">localStorage</code> and never stored in code or the
-                    repository.
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-[#F4F6F9] border border-[#E2E7EF] rounded-md p-3.5 text-xs text-slate-700 space-y-1">
-                <p className="font-semibold text-[#0B1F3A]">How to create your token:</p>
-                <p>
-                  GitHub <strong>Settings</strong> → <strong>Developer settings</strong> →{' '}
-                  <strong>Fine-grained tokens</strong> → Repository access:{' '}
-                  <strong>Only select repositories</strong> (<code className="font-mono">{GITHUB_REPO_OWNER}/{GITHUB_REPO_NAME}</code>) → Permissions:{' '}
-                  <strong>Contents: Read and write</strong>.
-                </p>
-              </div>
-
-              <form onSubmit={handleConnectToken} className="flex flex-col sm:flex-row gap-2.5">
-                <div className="relative flex-1">
-                  <KeyRound className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="password"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    placeholder="github_pat_..."
-                    autoComplete="off"
-                    className="w-full ps-9 pe-3 py-2 text-sm text-[#0B1F3A] bg-white border border-[#E2E7EF] rounded-md focus:outline-none focus:border-[#0B1F3A]"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={authChecking}
-                  className="inline-flex items-center justify-center gap-2 px-4 py-2 text-sm font-medium text-white bg-[#0B1F3A] hover:bg-[#163258] disabled:opacity-60 rounded-md transition-colors whitespace-nowrap shrink-0"
-                >
-                  {authChecking && <Loader2 className="w-4 h-4 animate-spin" />}
-                  <span>{authChecking ? 'Verifying...' : 'Unlock Editor'}</span>
-                </button>
-              </form>
-
-              {authError && (
-                <p className="text-xs text-[#9B1B30] flex items-center gap-1.5">
-                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                  <span>{authError}</span>
-                </p>
-              )}
-            </div>
-          )}
 
           {/* Section 1: General and Brand */}
           {activeSection === 'general' && (
@@ -566,7 +399,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Brand Name</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.general.brandName}
                       onChange={(e) =>
                         onDraftChange({
@@ -581,7 +413,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Legal Company Name</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.general.legalName}
                       onChange={(e) =>
                         onDraftChange({
@@ -598,7 +429,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Tagline</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.general.tagline}
                     onChange={(e) =>
                       onDraftChange({
@@ -615,7 +445,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Header CTA Button Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.general.headerCtaLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -630,7 +459,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Floating WhatsApp Button Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.general.floatingWhatsappLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -661,13 +489,11 @@ export function ContentEditorDashboard({
                       ref={fileInputRef}
                       type="file"
                       accept="image/*"
-                      disabled={readOnly}
                       onChange={handleLogoFileChange}
                       className="hidden"
                     />
                     <button
                       type="button"
-                      disabled={readOnly}
                       onClick={() => fileInputRef.current?.click()}
                       className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium text-white bg-[#0B1F3A] hover:bg-[#163258] disabled:opacity-45 rounded-md transition-colors"
                     >
@@ -676,7 +502,6 @@ export function ContentEditorDashboard({
                     </button>
                     <button
                       type="button"
-                      disabled={readOnly}
                       onClick={() =>
                         onDraftChange({
                           ...draft,
@@ -702,7 +527,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -731,7 +555,6 @@ export function ContentEditorDashboard({
                       <div className="sm:col-span-5">
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={link.label}
                           placeholder="Label"
                           onChange={(e) => {
@@ -745,7 +568,6 @@ export function ContentEditorDashboard({
                       <div className="sm:col-span-4">
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={link.href}
                           placeholder="#section"
                           onChange={(e) => {
@@ -759,7 +581,7 @@ export function ContentEditorDashboard({
                       <div className="sm:col-span-3 flex items-center justify-end gap-1">
                         <button
                           type="button"
-                          disabled={readOnly || idx === 0}
+                          disabled={idx === 0}
                           onClick={() =>
                             onDraftChange({
                               ...draft,
@@ -776,7 +598,7 @@ export function ContentEditorDashboard({
                         </button>
                         <button
                           type="button"
-                          disabled={readOnly || idx === draft.general.navLinks.length - 1}
+                          disabled={idx === draft.general.navLinks.length - 1}
                           onClick={() =>
                             onDraftChange({
                               ...draft,
@@ -793,7 +615,7 @@ export function ContentEditorDashboard({
                         </button>
                         <button
                           type="button"
-                          disabled={readOnly || draft.general.navLinks.length <= 1}
+                          disabled={draft.general.navLinks.length <= 1}
                           onClick={() =>
                             onDraftChange({
                               ...draft,
@@ -824,7 +646,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Eyebrow</label>
                 <input
                   type="text"
-                  disabled={readOnly}
                   value={draft.hero.eyebrow}
                   onChange={(e) =>
                     onDraftChange({...draft, hero: {...draft.hero, eyebrow: e.target.value}})
@@ -836,7 +657,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Headline</label>
                 <textarea
                   rows={2}
-                  disabled={readOnly}
                   value={draft.hero.headline}
                   onChange={(e) =>
                     onDraftChange({...draft, hero: {...draft.hero, headline: e.target.value}})
@@ -848,7 +668,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Value Proposition Paragraph</label>
                 <textarea
                   rows={3}
-                  disabled={readOnly}
                   value={draft.hero.description}
                   onChange={(e) =>
                     onDraftChange({...draft, hero: {...draft.hero, description: e.target.value}})
@@ -861,7 +680,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Primary Button Label</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.hero.primaryCtaLabel}
                     onChange={(e) =>
                       onDraftChange({
@@ -876,7 +694,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Secondary WhatsApp Button Prefix</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.hero.secondaryCtaPrefix}
                     onChange={(e) =>
                       onDraftChange({
@@ -903,7 +720,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Eyebrow</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.services.eyebrow}
                       onChange={(e) =>
                         onDraftChange({
@@ -918,7 +734,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Banner Subtitle (Last Card)</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.services.bannerSubtitle}
                       onChange={(e) =>
                         onDraftChange({
@@ -934,7 +749,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Section Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.services.title}
                     onChange={(e) =>
                       onDraftChange({
@@ -949,7 +763,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Section Description</label>
                   <textarea
                     rows={2}
-                    disabled={readOnly}
                     value={draft.services.description}
                     onChange={(e) =>
                       onDraftChange({
@@ -964,7 +777,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Banner CTA Button Label</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.services.bannerCtaLabel}
                     onChange={(e) =>
                       onDraftChange({
@@ -984,7 +796,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -1023,7 +834,7 @@ export function ContentEditorDashboard({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={readOnly || idx === 0}
+                            disabled={idx === 0}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1040,7 +851,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || idx === draft.services.items.length - 1}
+                            disabled={idx === draft.services.items.length - 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1057,7 +868,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || draft.services.items.length <= 1}
+                            disabled={draft.services.items.length <= 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1080,7 +891,6 @@ export function ContentEditorDashboard({
                           <label className={labelCls}>Title</label>
                           <input
                             type="text"
-                            disabled={readOnly}
                             value={item.title}
                             onChange={(e) => {
                               const next = [...draft.services.items];
@@ -1096,7 +906,6 @@ export function ContentEditorDashboard({
                         <div>
                           <label className={labelCls}>Icon Name</label>
                           <select
-                            disabled={readOnly}
                             value={item.iconName}
                             onChange={(e) => {
                               const next = [...draft.services.items];
@@ -1121,7 +930,6 @@ export function ContentEditorDashboard({
                         <label className={labelCls}>Description</label>
                         <textarea
                           rows={2}
-                          disabled={readOnly}
                           value={item.description}
                           onChange={(e) => {
                             const next = [...draft.services.items];
@@ -1139,7 +947,6 @@ export function ContentEditorDashboard({
                         <label className={labelCls}>Highlights (comma-separated)</label>
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={item.highlights.join(', ')}
                           onChange={(e) => {
                             const next = [...draft.services.items];
@@ -1176,7 +983,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Eyebrow</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.whyUs.eyebrow}
                     onChange={(e) =>
                       onDraftChange({
@@ -1191,7 +997,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.whyUs.title}
                     onChange={(e) =>
                       onDraftChange({
@@ -1206,7 +1011,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Description</label>
                   <textarea
                     rows={2}
-                    disabled={readOnly}
                     value={draft.whyUs.description}
                     onChange={(e) =>
                       onDraftChange({
@@ -1226,7 +1030,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -1264,7 +1067,7 @@ export function ContentEditorDashboard({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={readOnly || idx === 0}
+                            disabled={idx === 0}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1280,7 +1083,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || idx === draft.whyUs.pillars.length - 1}
+                            disabled={idx === draft.whyUs.pillars.length - 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1296,7 +1099,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || draft.whyUs.pillars.length <= 1}
+                            disabled={draft.whyUs.pillars.length <= 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1316,7 +1119,6 @@ export function ContentEditorDashboard({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={pillar.title}
                           onChange={(e) => {
                             const next = [...draft.whyUs.pillars];
@@ -1326,7 +1128,6 @@ export function ContentEditorDashboard({
                           className={inputCls}
                         />
                         <select
-                          disabled={readOnly}
                           value={pillar.iconName}
                           onChange={(e) => {
                             const next = [...draft.whyUs.pillars];
@@ -1344,7 +1145,6 @@ export function ContentEditorDashboard({
                       </div>
                       <textarea
                         rows={2}
-                        disabled={readOnly}
                         value={pillar.description}
                         onChange={(e) => {
                           const next = [...draft.whyUs.pillars];
@@ -1365,7 +1165,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -1403,7 +1202,7 @@ export function ContentEditorDashboard({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={readOnly || idx === 0}
+                            disabled={idx === 0}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1419,7 +1218,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || idx === draft.whyUs.stats.length - 1}
+                            disabled={idx === draft.whyUs.stats.length - 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1435,7 +1234,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || draft.whyUs.stats.length <= 1}
+                            disabled={draft.whyUs.stats.length <= 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1455,7 +1254,6 @@ export function ContentEditorDashboard({
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={stat.value}
                           placeholder="Value"
                           onChange={(e) => {
@@ -1467,7 +1265,6 @@ export function ContentEditorDashboard({
                         />
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={stat.label}
                           placeholder="Label"
                           onChange={(e) => {
@@ -1479,7 +1276,6 @@ export function ContentEditorDashboard({
                         />
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={stat.detail}
                           placeholder="Detail"
                           onChange={(e) => {
@@ -1508,7 +1304,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Eyebrow</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.process.eyebrow}
                     onChange={(e) =>
                       onDraftChange({
@@ -1523,7 +1318,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.process.title}
                     onChange={(e) =>
                       onDraftChange({
@@ -1538,7 +1332,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Description</label>
                   <textarea
                     rows={2}
-                    disabled={readOnly}
                     value={draft.process.description}
                     onChange={(e) =>
                       onDraftChange({
@@ -1558,7 +1351,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -1595,7 +1387,7 @@ export function ContentEditorDashboard({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={readOnly || idx === 0}
+                            disabled={idx === 0}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1611,7 +1403,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || idx === draft.process.steps.length - 1}
+                            disabled={idx === draft.process.steps.length - 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1627,7 +1419,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || draft.process.steps.length <= 1}
+                            disabled={draft.process.steps.length <= 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1645,7 +1437,6 @@ export function ContentEditorDashboard({
                       </div>
                       <input
                         type="text"
-                        disabled={readOnly}
                         value={step.title}
                         onChange={(e) => {
                           const next = [...draft.process.steps];
@@ -1656,7 +1447,6 @@ export function ContentEditorDashboard({
                       />
                       <textarea
                         rows={2}
-                        disabled={readOnly}
                         value={step.description}
                         onChange={(e) => {
                           const next = [...draft.process.steps];
@@ -1683,7 +1473,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Eyebrow</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.industries.eyebrow}
                     onChange={(e) =>
                       onDraftChange({
@@ -1698,7 +1487,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.industries.title}
                     onChange={(e) =>
                       onDraftChange({
@@ -1713,7 +1501,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Description</label>
                   <textarea
                     rows={2}
-                    disabled={readOnly}
                     value={draft.industries.description}
                     onChange={(e) =>
                       onDraftChange({
@@ -1733,7 +1520,6 @@ export function ContentEditorDashboard({
                   </h2>
                   <button
                     type="button"
-                    disabled={readOnly}
                     onClick={() =>
                       onDraftChange({
                         ...draft,
@@ -1771,7 +1557,7 @@ export function ContentEditorDashboard({
                         <div className="flex items-center gap-1">
                           <button
                             type="button"
-                            disabled={readOnly || idx === 0}
+                            disabled={idx === 0}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1787,7 +1573,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || idx === draft.industries.items.length - 1}
+                            disabled={idx === draft.industries.items.length - 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1803,7 +1589,7 @@ export function ContentEditorDashboard({
                           </button>
                           <button
                             type="button"
-                            disabled={readOnly || draft.industries.items.length <= 1}
+                            disabled={draft.industries.items.length <= 1}
                             onClick={() =>
                               onDraftChange({
                                 ...draft,
@@ -1822,7 +1608,6 @@ export function ContentEditorDashboard({
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <input
                           type="text"
-                          disabled={readOnly}
                           value={ind.name}
                           onChange={(e) => {
                             const next = [...draft.industries.items];
@@ -1835,7 +1620,6 @@ export function ContentEditorDashboard({
                           className={inputCls}
                         />
                         <select
-                          disabled={readOnly}
                           value={ind.iconName}
                           onChange={(e) => {
                             const next = [...draft.industries.items];
@@ -1856,7 +1640,6 @@ export function ContentEditorDashboard({
                       </div>
                       <textarea
                         rows={2}
-                        disabled={readOnly}
                         value={ind.detail}
                         onChange={(e) => {
                           const next = [...draft.industries.items];
@@ -1886,7 +1669,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Eyebrow</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.about.eyebrow}
                     onChange={(e) =>
                       onDraftChange({...draft, about: {...draft.about, eyebrow: e.target.value}})
@@ -1898,7 +1680,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.about.title}
                     onChange={(e) =>
                       onDraftChange({...draft, about: {...draft.about, title: e.target.value}})
@@ -1912,7 +1693,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>About Paragraphs</label>
                     <button
                       type="button"
-                      disabled={readOnly}
                       onClick={() =>
                         onDraftChange({
                           ...draft,
@@ -1932,7 +1712,6 @@ export function ContentEditorDashboard({
                     <div key={`p-${idx}`} className="flex items-start gap-2">
                       <textarea
                         rows={3}
-                        disabled={readOnly}
                         value={p}
                         onChange={(e) => {
                           const next = [...draft.about.paragraphs];
@@ -1943,7 +1722,7 @@ export function ContentEditorDashboard({
                       />
                       <button
                         type="button"
-                        disabled={readOnly || draft.about.paragraphs.length <= 1}
+                        disabled={draft.about.paragraphs.length <= 1}
                         onClick={() =>
                           onDraftChange({
                             ...draft,
@@ -1966,7 +1745,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>HQ Card Title</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.about.hqTitle}
                       onChange={(e) =>
                         onDraftChange({...draft, about: {...draft.about, hqTitle: e.target.value}})
@@ -1978,7 +1756,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>WhatsApp Desk Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.about.whatsappDeskLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -1995,7 +1772,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>WhatsApp Desk Note</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.about.whatsappDeskNote}
                       onChange={(e) =>
                         onDraftChange({
@@ -2010,7 +1786,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>CTA Button Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.about.ctaLabel}
                       onChange={(e) =>
                         onDraftChange({...draft, about: {...draft.about, ctaLabel: e.target.value}})
@@ -2035,7 +1810,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Eyebrow</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.eyebrow}
                       onChange={(e) =>
                         onDraftChange({
@@ -2050,7 +1824,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Phone (Builds all wa.me links)</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.phone}
                       onChange={(e) =>
                         onDraftChange({
@@ -2070,7 +1843,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Section Title</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.contact.title}
                     onChange={(e) =>
                       onDraftChange({
@@ -2086,7 +1858,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Section Description</label>
                   <textarea
                     rows={2}
-                    disabled={readOnly}
                     value={draft.contact.description}
                     onChange={(e) =>
                       onDraftChange({
@@ -2103,7 +1874,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Email Address</label>
                     <input
                       type="email"
-                      disabled={readOnly}
                       value={draft.contact.email}
                       onChange={(e) =>
                         onDraftChange({
@@ -2118,7 +1888,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Working Hours</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.workingHours}
                       onChange={(e) =>
                         onDraftChange({
@@ -2135,7 +1904,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Office Address</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.contact.address}
                     onChange={(e) =>
                       onDraftChange({
@@ -2150,14 +1918,13 @@ export function ContentEditorDashboard({
 
               <div className={cardCls}>
                 <h2 className="font-display text-base font-semibold text-[#0B1F3A]">
-                  Contact Form Labels &amp; Confirmation Message
+                  Contact Form Labels
                 </h2>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <div>
                     <label className={labelCls}>Name Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.nameLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -2175,7 +1942,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Company Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.companyLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -2193,7 +1959,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Email Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.emailLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -2211,7 +1976,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Phone Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.phoneLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -2229,7 +1993,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Service Select Label</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.serviceLabel}
                       onChange={(e) =>
                         onDraftChange({
@@ -2247,7 +2010,6 @@ export function ContentEditorDashboard({
                     <label className={labelCls}>Extra Service Option</label>
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.contact.formLabels.extraServiceOption}
                       onChange={(e) =>
                         onDraftChange({
@@ -2270,7 +2032,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Message Label</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.contact.formLabels.messageLabel}
                     onChange={(e) =>
                       onDraftChange({
@@ -2286,10 +2047,9 @@ export function ContentEditorDashboard({
                 </div>
 
                 <div>
-                  <label className={labelCls}>Submit Button Label</label>
+                  <label className={labelCls}>WhatsApp Button Label</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.contact.formLabels.submitButtonLabel}
                     onChange={(e) =>
                       onDraftChange({
@@ -2300,44 +2060,6 @@ export function ContentEditorDashboard({
                             ...draft.contact.formLabels,
                             submitButtonLabel: e.target.value,
                           },
-                        },
-                      })
-                    }
-                    className={inputCls}
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>Success Title</label>
-                  <input
-                    type="text"
-                    disabled={readOnly}
-                    value={draft.contact.formLabels.successTitle}
-                    onChange={(e) =>
-                      onDraftChange({
-                        ...draft,
-                        contact: {
-                          ...draft.contact,
-                          formLabels: {...draft.contact.formLabels, successTitle: e.target.value},
-                        },
-                      })
-                    }
-                    className={inputCls}
-                  />
-                </div>
-
-                <div>
-                  <label className={labelCls}>Success Message</label>
-                  <textarea
-                    rows={2}
-                    disabled={readOnly}
-                    value={draft.contact.formLabels.successMessage}
-                    onChange={(e) =>
-                      onDraftChange({
-                        ...draft,
-                        contact: {
-                          ...draft.contact,
-                          formLabels: {...draft.contact.formLabels, successMessage: e.target.value},
                         },
                       })
                     }
@@ -2356,7 +2078,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Company Summary</label>
                 <textarea
                   rows={3}
-                  disabled={readOnly}
                   value={draft.footer.description}
                   onChange={(e) =>
                     onDraftChange({
@@ -2372,7 +2093,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Navigation Heading</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.footer.navigationTitle}
                     onChange={(e) =>
                       onDraftChange({
@@ -2387,7 +2107,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Office Heading</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.footer.officeTitle}
                     onChange={(e) =>
                       onDraftChange({
@@ -2404,7 +2123,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>WhatsApp Label</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.footer.whatsappLabel}
                     onChange={(e) =>
                       onDraftChange({
@@ -2419,7 +2137,6 @@ export function ContentEditorDashboard({
                   <label className={labelCls}>Location Line</label>
                   <input
                     type="text"
-                    disabled={readOnly}
                     value={draft.footer.locationLine}
                     onChange={(e) =>
                       onDraftChange({
@@ -2435,7 +2152,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Copyright Text</label>
                 <input
                   type="text"
-                  disabled={readOnly}
                   value={draft.footer.copyrightText}
                   onChange={(e) =>
                     onDraftChange({
@@ -2459,7 +2175,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Page Title (&lt;title&gt;)</label>
                 <input
                   type="text"
-                  disabled={readOnly}
                   value={draft.themeAndSeo.pageTitle}
                   onChange={(e) =>
                     onDraftChange({
@@ -2474,7 +2189,6 @@ export function ContentEditorDashboard({
                 <label className={labelCls}>Meta Description</label>
                 <textarea
                   rows={3}
-                  disabled={readOnly}
                   value={draft.themeAndSeo.metaDescription}
                   onChange={(e) =>
                     onDraftChange({
@@ -2492,7 +2206,6 @@ export function ContentEditorDashboard({
                   <div className="flex items-center gap-2.5">
                     <input
                       type="color"
-                      disabled={readOnly}
                       value={draft.themeAndSeo.primaryColor}
                       onChange={(e) =>
                         onDraftChange({
@@ -2504,7 +2217,6 @@ export function ContentEditorDashboard({
                     />
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.themeAndSeo.primaryColor}
                       onChange={(e) =>
                         onDraftChange({
@@ -2522,7 +2234,6 @@ export function ContentEditorDashboard({
                   <div className="flex items-center gap-2.5">
                     <input
                       type="color"
-                      disabled={readOnly}
                       value={draft.themeAndSeo.accentColor}
                       onChange={(e) =>
                         onDraftChange({
@@ -2534,7 +2245,6 @@ export function ContentEditorDashboard({
                     />
                     <input
                       type="text"
-                      disabled={readOnly}
                       value={draft.themeAndSeo.accentColor}
                       onChange={(e) =>
                         onDraftChange({
@@ -2555,7 +2265,6 @@ export function ContentEditorDashboard({
                     <button
                       key={dir}
                       type="button"
-                      disabled={readOnly}
                       onClick={() =>
                         onDraftChange({
                           ...draft,

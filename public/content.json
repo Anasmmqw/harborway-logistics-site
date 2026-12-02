@@ -273,7 +273,7 @@
       "extraServiceOption": "Integrated End-to-End Logistics",
       "messageLabel": "Shipment or Inquiry Details",
       "messagePlaceholder": "Specify origin port/city, destination, commodity type, and estimated volume or container size...",
-      "submitButtonLabel": "Submit Business Inquiry",
+      "submitButtonLabel": "Send via WhatsApp",
       "requiredHint": "All fields marked with * are required.",
       "successTitle": "Business Inquiry Received",
       "successMessage": "Thank you for reaching out to Harborway for Logistics Services. Your commercial brief has been prepared—for immediate coordination, continue directly on WhatsApp.",

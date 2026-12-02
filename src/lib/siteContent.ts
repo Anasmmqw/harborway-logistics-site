@@ -441,7 +441,7 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
       messageLabel: 'Shipment or Inquiry Details',
       messagePlaceholder:
         'Specify origin port/city, destination, commodity type, and estimated volume or container size...',
-      submitButtonLabel: 'Submit Business Inquiry',
+      submitButtonLabel: 'Send via WhatsApp',
       requiredHint: 'All fields marked with * are required.',
       successTitle: 'Business Inquiry Received',
       successMessage:

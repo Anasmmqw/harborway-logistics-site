@@ -153,10 +153,6 @@ export default function App() {
         draft={draftContent}
         publishedContent={publishedContent}
         onDraftChange={setDraftContent}
-        onPublishedSuccess={(next) => {
-          setPublishedContent(next);
-          setDraftContent(cloneSiteContent(next));
-        }}
         onClose={() => setEditorOpen(false)}
       />
     </>
