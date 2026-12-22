@@ -140,6 +140,7 @@ export interface SiteContent {
     description: string;
     phone: string;
     email: string;
+    emails: {label: string; address: string}[];
     address: string;
     workingHours: string;
     officeCardTitle: string;
@@ -417,8 +418,15 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
     title: 'Request a Commercial Quote or Operational Consultation',
     description:
       'Share your shipment details with Harborway for Logistics Services and the Harborway team will follow up.',
-    phone: '01151561905',
-    email: '',
+    phone: '01102888610',
+    email: 'info@harborwaylogistics.com',
+    emails: [
+      {label: 'General', address: 'info@harborwaylogistics.com'},
+      {label: 'Sales', address: 'sales1@harborwaylogistics.com'},
+      {label: 'Operations', address: 'operations@harborwaylogistics.com'},
+      {label: 'Management', address: 'ceo@harborwaylogistics.com'},
+      {label: 'Accounts', address: 'accountant@harborwaylogistics.com'},
+    ],
     address: '57 Hassan El-Sherif St, 8th District, Nasr City, Cairo, Egypt',
     workingHours: '',
     officeCardTitle: 'Cairo Head Office',
@@ -480,7 +488,7 @@ export function formatWhatsAppUrl(phone: string): string {
     digits = `20${digits}`;
   }
   if (!digits) {
-    digits = '201151561905';
+    digits = '201102888610';
   }
   return `https://wa.me/${digits}`;
 }
@@ -628,6 +636,14 @@ export function normalizeSiteContent(raw: unknown): SiteContent {
       description: asString(src.contact?.description, def.contact.description),
       phone: asString(src.contact?.phone, def.contact.phone),
       email: asString(src.contact?.email, def.contact.email),
+      emails: Array.isArray(src.contact?.emails)
+        ? src.contact.emails
+            .map((item: any) => ({
+              label: asString(item?.label, ''),
+              address: asString(item?.address, ''),
+            }))
+            .filter((item: {address: string}) => item.address.trim().length > 0)
+        : cloneSiteContent(def).contact.emails,
       address: asString(src.contact?.address, def.contact.address),
       workingHours: asString(src.contact?.workingHours, def.contact.workingHours),
       officeCardTitle: asString(src.contact?.officeCardTitle, def.contact.officeCardTitle),
