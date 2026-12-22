@@ -1,5 +1,5 @@
-export const WHATSAPP_URL = 'https://wa.me/201151561905';
-export const COMPANY_PHONE_DISPLAY = '01151561905';
+export const WHATSAPP_URL = 'https://wa.me/201102888610';
+export const COMPANY_PHONE_DISPLAY = '01102888610';
 export const COMPANY_ADDRESS = '57 Hassan El-Sherif St, 8th District, Nasr City, Cairo';
 export const COMPANY_FULL_ADDRESS = '57 Hassan El-Sherif St, 8th District, Nasr City, Cairo, Egypt';
 export const COMPANY_LEGAL_NAME = 'Harborway for Logistics Services';
