@@ -44,6 +44,16 @@ export function ContactSection({contact, services}: ContactSectionProps) {
 
   const whatsappUrl = formatWhatsAppUrl(contact.phone);
 
+  const contactEmails = useMemo(() => {
+    const list = (contact.emails ?? [])
+      .map((item) => ({label: (item.label || '').trim(), address: (item.address || '').trim()}))
+      .filter((item) => item.address.length > 0);
+    if (list.length === 0 && contact.email.trim()) {
+      return [{label: '', address: contact.email.trim()}];
+    }
+    return list;
+  }, [contact.emails, contact.email]);
+
   const buttonLabel =
     !contact.formLabels.submitButtonLabel.trim() ||
     contact.formLabels.submitButtonLabel.trim() === 'Submit Business Inquiry'
@@ -146,21 +156,35 @@ export function ContactSection({contact, services}: ContactSectionProps) {
                 </div>
               </div>
 
-              {contact.email.trim() && (
+              {contactEmails.length > 0 && (
                 <div className="flex items-start gap-4">
                   <div className="w-10 h-10 rounded-md bg-[#F4F6F9] border border-[#E2E7EF] flex items-center justify-center shrink-0">
                     <Mail className="w-5 h-5 text-[var(--hw-accent)]" aria-hidden="true" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-display text-sm font-semibold text-[var(--hw-primary)]">
                       {contact.emailCardTitle}
                     </h3>
-                    <a
-                      href={`mailto:${contact.email.trim()}`}
-                      className="mt-1 inline-block text-sm font-medium text-[var(--hw-primary)] hover:text-[var(--hw-accent)] transition-colors"
-                    >
-                      {contact.email}
-                    </a>
+                    <ul className="mt-1.5 space-y-1.5">
+                      {contactEmails.map((item) => (
+                        <li
+                          key={item.address}
+                          className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5"
+                        >
+                          <a
+                            href={`mailto:${item.address}`}
+                            className="text-sm font-medium text-[var(--hw-primary)] hover:text-[var(--hw-accent)] transition-colors break-all text-start"
+                          >
+                            {item.address}
+                          </a>
+                          {item.label && (
+                            <span className="text-[11px] uppercase tracking-wide text-slate-500">
+                              {item.label}
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
                   </div>
                 </div>
               )}
